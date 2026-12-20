@@ -1,0 +1,23 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <application android:theme="@style/AppTheme" android:label="BJTU 课程助手" android:usesCleartextTraffic="true" android:allowBackup="false" android:supportsRtl="true" android:icon="@drawable/extension_icon" android:roundIcon="@drawable/extension_icon">
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.apk-updates" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/apk_update_paths" />
+        </provider>
+        <service android:name=".ChatSessionService" android:exported="false" android:stopWithTask="true" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled live LAN chat session: maintain WebRTC peer connections and receive messages from a local signaling network without a push gateway until disabled or the task is closed." />
+        </service>
+        <activity android:name=".MainActivity" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:windowSoftInputMode="stateUnspecified|adjustResize" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

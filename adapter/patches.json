@@ -1,0 +1,21 @@
+[
+  ["UI/theme.js", "let animationSpeed = DEFAULT_ANIMATION_SPEED;", "let animationSpeed = DEFAULT_ANIMATION_SPEED;\n  let manualAnimationSpeed = DEFAULT_ANIMATION_SPEED;"],
+  ["UI/theme.js", "function applyAnimation(nextMode = animationMode, nextSpeed = animationSpeed)", "function applyAnimation(nextMode = animationMode, nextSpeed = manualAnimationSpeed)"],
+  ["UI/theme.js", "animationSpeed = normalizeAnimationSpeed(nextSpeed);", "manualAnimationSpeed = normalizeAnimationSpeed(nextSpeed);\n    const systemScale = globalThis.AndroidRuntime?.system?.animationScale;\n    animationSpeed = animationMode === 'system' && Number.isFinite(systemScale)\n      ? (systemScale > 0 ? 1 / systemScale : 1) : manualAnimationSpeed;"],
+  ["UI/theme.js", "changes[ANIMATION_SPEED_STORAGE_KEY]?.newValue ?? animationSpeed", "changes[ANIMATION_SPEED_STORAGE_KEY]?.newValue ?? manualAnimationSpeed"],
+  ["UI/theme.js", "applyAnimation(animationMode, animationSpeed);", "applyAnimation(animationMode, manualAnimationSpeed);"],
+  ["UI/theme.js", "  ['animationstart', 'transitionrun'].forEach", "  window.addEventListener('android-system-change', () => {\n    if (animationMode === DEFAULT_ANIMATION_MODE) applyAnimation(animationMode, manualAnimationSpeed);\n  });\n  ['animationstart', 'transitionrun'].forEach"],
+  ["options/options.js", "const speed = globalThis.BjtuMotion?.normalizeSpeed(speedValue) || DEFAULT_ANIMATION_SPEED;", "const scale = globalThis.AndroidRuntime?.system?.animationScale;\n    const speed = mode === 'system' && Number.isFinite(scale) ? (scale > 0 ? 1 / scale : 1)\n      : globalThis.BjtuMotion?.normalizeSpeed(speedValue) || DEFAULT_ANIMATION_SPEED;"],
+  ["options/options.js", "speedOption.hidden = !enabled;", "speedOption.hidden = !enabled;\n    speedInput.disabled = mode === 'system';\n    document.getElementById('animationSpeedValue').disabled = mode === 'system';\n    speedOption.title = mode === 'system' ? '当前速度由 Android 动画程序时长缩放决定；切换至开启动画可手动设置' : '';"],
+  ["options/options.js", "  function persistAnimationSpeed(value) {", "  window.addEventListener('android-system-change', () => { void syncAnimationUiFromStorage(); });\n  function persistAnimationSpeed(value) {"],
+  ["modules/sso/options.js", "platform = value === 'CAS' ? 'CAS' : 'SSO';", "platform = 'SSO';"],
+  ["modules/sso/system.js", "const platform = stored.casLoginPlatform === 'CAS' ? 'CAS' : 'SSO';", "const platform = 'SSO';"],
+  ["modules/ve/resource-download.js", "if (direct) {\n    try {\n      await waitForBrowserDownload();", "if (globalThis.BJTU_ANDROID_WEBVIEW || direct) {\n    try {\n      await waitForBrowserDownload();"],
+  ["app/extension-downloads.js", "    try { await chrome.downloads.download({url,filename:name,conflictAction:'uniquify',saveAs}); }", "    try { await AndroidRuntime.saveBlob(url,name); }"],
+  ["app/extension-downloads.js", "    try { await chrome.tabs.create({url}); }\n    finally { setTimeout(() => URL.revokeObjectURL(url),60000); }", "    try {\n      if (type === 'application/pdf') await AndroidRuntime.saveBlob(url,name);\n      else { AndroidRuntime.previewBlob(url,name,type); return; }\n    } catch (error) { URL.revokeObjectURL(url); throw error; }\n    URL.revokeObjectURL(url);"],
+  ["modules/chatroom/background-mode.js", "    if (!ready || !globalThis.BjtuChatroomTransport) return;", "    if (!enabled || !ready || !globalThis.BjtuChatroomTransport) return;"],
+  ["modules/chatroom/chat.js", "      media.src = s.previewURL;", "      if (type !== 'application/pdf') media.src = s.previewURL;"],
+  ["modules/chatroom/chat.js", "      preview.append(media);", "      if (type === 'application/pdf') preview.append(node('p', '请保存 PDF 后使用系统应用查看'));\n      else preview.append(media);"],
+  ["modules/chatroom/chat.js", "      s.openButton = button('打开', () => {\n        if (s.previewURL) globalThis.open(s.previewURL, '_blank', 'noopener,noreferrer');", "      s.openButton = button('另存', () => {\n        if (s.previewURL) void AndroidRuntime.saveBlob(s.previewURL, s.name);"],
+  ["modules/chatroom/chat.js", "        s.openButton = button('打开', () => {\n          if (s.previewURL) globalThis.open(s.previewURL, '_blank', 'noopener,noreferrer');", "        s.openButton = button('另存', () => {\n          if (s.previewURL) void AndroidRuntime.saveBlob(s.previewURL, s.name);"]
+]

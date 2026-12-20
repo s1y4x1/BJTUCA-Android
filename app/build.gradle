@@ -1,0 +1,102 @@
+import groovy.json.JsonSlurper
+import com.android.build.api.artifact.SingleArtifact
+
+plugins { id 'com.android.application' }
+
+// Source files stay UTF-8 even when the Windows Gradle launcher uses native encoding.
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+def extensionRoot = rootProject.file(System.getenv('BJTU_EXTENSION_ROOT') ?: '../../.crx/BJTU-course-assistant')
+def extensionManifest = new JsonSlurper().parse(new File(extensionRoot, 'manifest.json'))
+def appVersion = new JsonSlurper().parse(rootProject.file('version.json'))
+if (!(appVersion.version ==~ /\d+\.\d+\.\d+/) || !(appVersion.versionCode instanceof Number) || appVersion.versionCode <= 0)
+    throw new GradleException('Invalid Android version.json')
+abstract class PrepareRuntimeAssets extends Sync {
+    @OutputDirectory abstract DirectoryProperty getOutputDirectory()
+}
+abstract class PrepareLauncherResources extends DefaultTask {
+    @InputFile abstract RegularFileProperty getIconFile()
+    @OutputDirectory abstract DirectoryProperty getOutputDirectory()
+    @TaskAction void prepare() {
+        def target = outputDirectory.file('drawable-nodpi/extension_icon.png').get().asFile.toPath()
+        java.nio.file.Files.createDirectories(target.parent)
+        java.nio.file.Files.copy(iconFile.get().asFile.toPath(), target, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+abstract class ExportDebugApk extends DefaultTask {
+    @InputDirectory abstract DirectoryProperty getApkDirectory()
+    @Input abstract Property<String> getAppVersion()
+    @OutputFile abstract RegularFileProperty getOutputFile()
+    @TaskAction void export() {
+        def directory = apkDirectory.get().asFile
+        def metadata = new JsonSlurper().parse(new File(directory, 'output-metadata.json'))
+        if (metadata.elements.size() != 1 || metadata.elements[0].versionName != appVersion.get())
+            throw new GradleException('APK versions or output count do not match the archive name')
+        def source = new File(directory, metadata.elements[0].outputFile).toPath()
+        def target = outputFile.get().asFile.toPath()
+        java.nio.file.Files.createDirectories(target.parent)
+        java.nio.file.Files.copy(source, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        logger.lifecycle('APK copy: ' + target.fileName)
+    }
+}
+
+android {
+    namespace 'cn.bjtu.courseassistant'
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
+    defaultConfig {
+        applicationId 'cn.bjtu.courseassistant'
+        minSdk 26
+        targetSdk 35
+        versionCode appVersion.versionCode as int
+        versionName appVersion.version
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    androidResources {
+        // AAPT's default <dir>_* rule drops WebExtension _locales directories.
+        // Keep the other default exclusions, but package underscore directories.
+        ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+    }
+}
+
+// Uses the device's maintained Android System WebView, without a bundled engine.
+
+def prepareRuntimeAssets = tasks.register('prepareRuntimeAssets', PrepareRuntimeAssets) {
+    outputDirectory.set(layout.buildDirectory.dir('generated/runtime-assets'))
+    into(outputDirectory)
+    from(rootProject.file('webview')) { into 'android' }
+    from(rootProject.file('adapter')) { into 'adapter' }
+    from(extensionRoot) { include 'LICENSE', 'NOTICE'; into 'licenses' }
+}
+
+def prepareLauncherResources = tasks.register('prepareLauncherResources', PrepareLauncherResources) {
+    def largestIcon = extensionManifest.icons.keySet().max { it as int }
+    iconFile.set(new File(extensionRoot, extensionManifest.icons[largestIcon]))
+    outputDirectory.set(layout.buildDirectory.dir('generated/launcher-res'))
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.assets.addGeneratedSourceDirectory(prepareRuntimeAssets) { task -> task.outputDirectory }
+        variant.sources.res.addGeneratedSourceDirectory(prepareLauncherResources) { task -> task.outputDirectory }
+        if (variant.buildType == 'debug') {
+            def exportApk = tasks.register('exportDebugApk', ExportDebugApk) {
+                apkDirectory.set(variant.artifacts.get(SingleArtifact.APK.INSTANCE))
+                getAppVersion().set(appVersion.version)
+                outputFile.set(rootProject.layout.projectDirectory.file(".apk/BJTUCA-v${appVersion.version}.apk"))
+            }
+            tasks.matching { it.name == 'assembleDebug' }.configureEach { dependsOn(exportApk) }
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.14.0'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
+}
