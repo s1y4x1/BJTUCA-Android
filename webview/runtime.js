@@ -303,6 +303,25 @@
       return response;
     } finally { if (!streaming) release(); progressListeners.delete(requestId); void call('http.dispose', { requestId }).catch(() => {}); }
   };
+  // WebView can block IP-based HTTP images before shouldInterceptRequest.
+  // Retry only failed VE images through the native transport and its cookie jar.
+  document.addEventListener('error', async event => {
+    const img = event.target;
+    if (!(img instanceof HTMLImageElement)) return;
+    const src = img.currentSrc || img.src;
+    if (!src.startsWith('http://123.121.147.7:88/ve/')) return;
+    try {
+      const response = await fetch(src, {credentials:'include'});
+      if (!response.ok) return;
+      const blob = await response.blob();
+      if (!blob.type.startsWith('image/') || !blob.size) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (img.isConnected && img.src === src) img.src = reader.result;
+      };
+      reader.readAsDataURL(blob);
+    } catch (error) { console.warn('VE 图片加载失败', error); }
+  }, true);
   // XHR uploads use the same native transport and cookie jar as fetch/login.
   class NativeXHR extends EventTarget {
     constructor() { super(); this.upload = new EventTarget(); this.headers = {}; this.readyState = 0; this.status = 0; this.responseType = ''; this.responseText = ''; this.timeout = 0; }

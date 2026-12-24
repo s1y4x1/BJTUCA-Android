@@ -30,6 +30,7 @@ final class ExtensionAdapter {
     static void patch(File root, String name, String before, String after) throws IOException {
         String code = read(root, name);
         int index = code.indexOf(before);
+        if (index < 0 && name.equals("modules/chatroom/background-mode.js") && code.contains(after)) return;
         if (index < 0) throw new IOException("此扩展版本需要更新 Android 适配层：" + name);
         write(root, name, code.substring(0, index) + after + code.substring(index + before.length()));
     }

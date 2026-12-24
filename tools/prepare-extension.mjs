@@ -75,6 +75,7 @@ if (appHtml.includes('android-webview-loader.js')
 async function patchCopy(relative, before, after) {
   const file = path.join(extension, relative);
   const code = (await readFile(file, 'utf8')).replaceAll('\r\n', '\n');
+  if (!code.includes(before) && relative === 'modules/chatroom/background-mode.js' && code.includes(after)) return;
   if (!code.includes(before)) throw new Error(`Android 补丁失效：${relative}`);
   await writeFile(file, code.replace(before, after));
 }
