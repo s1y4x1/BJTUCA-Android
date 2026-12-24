@@ -59,7 +59,7 @@ async function adapt(dir) {
     else if (/\.html?$/i.test(item.name) && file !== path.join(extension, 'android/background.html')) {
       const base = path.relative(path.dirname(file), path.join(extension, 'android')).replaceAll('\\', '/');
       let html = await readFile(file, 'utf8');
-      html = html.replace(/<script\b[^>]*\bsrc=["'][^"']*(?:android-webview-loader|api-loader|qwen-app-loader|updater-loader|toolbar-pin)\.js["'][^>]*>\s*<\/script>/gi, '');
+      html = html.replace(/<script\b[^>]*\bsrc=["'][^"']*(?:android-webview-loader|api-loader|qwen-app-loader|updater-loader|modules\/updater\/filesystem|toolbar-pin)\.js["'][^>]*>\s*<\/script>/gi, '');
       html = html.replace(/<head\b[^>]*>/i, tag => `${tag}\n<script src="${base}/runtime.js"></script>\n<link rel="stylesheet" href="${base}/mobile.css">\n<script defer src="${base}/mobile.js"></script>`);
       await writeFile(file, html);
     }

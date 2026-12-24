@@ -91,7 +91,7 @@ final class ExtensionAdapter {
             String relative = root.toPath().relativize(file.toPath()).toString().replace('\\', '/');
             if (!relative.matches("(?i).*\\.html?") || relative.equals("android/background.html")) continue;
             String base = file.getParentFile().toPath().relativize(new File(root, "android").toPath()).toString().replace('\\', '/');
-            String html = read(root, relative).replaceAll("(?i)<script\\b[^>]*\\bsrc=[\"'][^\"']*(?:android-webview-loader|api-loader|qwen-app-loader|updater-loader|toolbar-pin)\\.js[\"'][^>]*>\\s*</script>", "");
+            String html = read(root, relative).replaceAll("(?i)<script\\b[^>]*\\bsrc=[\"'][^\"']*(?:android-webview-loader|api-loader|qwen-app-loader|updater-loader|modules/updater/filesystem|toolbar-pin)\\.js[\"'][^>]*>\\s*</script>", "");
             Matcher head = Pattern.compile("<head\\b[^>]*>", Pattern.CASE_INSENSITIVE).matcher(html);
             if (head.find()) html = head.replaceFirst(Matcher.quoteReplacement(head.group() + "\n<script src=\"" + base + "/runtime.js\"></script>\n<link rel=\"stylesheet\" href=\"" + base + "/mobile.css\">\n<script defer src=\"" + base + "/mobile.js\"></script>"));
             write(root, relative, html);
