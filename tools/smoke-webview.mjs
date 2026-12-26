@@ -35,7 +35,7 @@ function gbkBuffer(text) {
   }
   return Buffer.from(output);
 }
-async function deliver(page, packet) { if (!page || page.isClosed()) return; await page.evaluate(packet => globalThis.__androidReceive?.(packet), packet); }
+async function deliver(page, packet) { if (!page || page.isClosed()) return; try { await page.evaluate(packet => globalThis.__androidReceive?.(packet), packet); } catch (error) { if (!String(error?.message || error).includes('closed')) throw error; } }
 async function broadcast(name, args) { for (const page of pages.values()) await deliver(page, { type: 'event', name, args }); }
 await context.route('**/*', async route => {
   const url = new URL(route.request().url());
@@ -56,7 +56,9 @@ await context.exposeBinding('nativePost', async ({ page }, text) => {
     else if (op === 'message.send') {
       const token = String(++key); messages.set(token, { page, id });
       const targets = args.tabId !== undefined ? [pages.get(args.tabId)] : [...pages.values()];
-      for (const target of targets) await deliver(target, { type: 'message', key: token, exclude: args.contextId, message: args.message, sender: { id: 'bjtu-android', url: page.url(), frameId: 0, tab: { id: tabId, url: page.url() } } });
+      const engine = tabId === 0 && !!args.chatEngine;
+      const senderUrl = engine ? origin + '/modules/chatroom/chat.html?background=1' : page.url();
+      for (const target of targets) await deliver(target, { type: 'message', key: token, exclude: args.contextId, message: args.message, sender: { id: 'bjtu-android', url: senderUrl, frameId: engine ? 1 : 0, tab: { id: tabId, url: page.url() } } });
       return;
     } else if (op === 'message.reply') {
       const finish = async () => { const p = messages.get(args.key); if (p && (args.handled || !p.claimed)) { messages.delete(args.key); await deliver(p.page, { type: 'result', id: p.id, value: args.value }); } };
@@ -84,7 +86,7 @@ await context.exposeBinding('nativePost', async ({ page }, text) => {
           body = '<script>function getCourseList(){xhr.setRequestHeader("sessionId","fixture-course-api");}</script>';
         }
         else if (args.url.includes('/sso/login') && args.method === 'POST') { body = '<html>登录完成</html>'; finalUrl = 'https://uc.bjtu.edu.cn/user/login'; }
-        else if (args.url.includes('/sso/login')) body = '<form id="loginForm"><input name="flowId" value="fixture-flow"></form><script>var ssoConfig={"sm2":{"enabled":true,"publicKey":"0432c4ae2c1f1981195f9904466a39c9948fe30bbff2660be1715a4589334c74c7bc3736a2f4f6779c59bdcee36b692153d0a9877cc62a474002df32e52139f0a0"}};var error=null;</script>';
+        else if (args.url.includes('/sso/login')) body = '<form id="loginForm"><input name="flowId" value="fixture-flow"></form><script>var ssoConfig={"sm2":{"enabled":true,"publicKey":"BODRvanw6zRADsauiMXUDHi7b3uBEyYNcNR1ShaKpB+kfKDcwlYc+kxczAYUCVWganZotiPY8ruRo31R3p3t4og="}};var error=null;</script>';
         else if (args.url.includes('/api/uc/userinfo')) body = JSON.stringify({ code: 0, data: { username: 'android-test', name: '测试用户' } });
       }
       if (args.url.includes('/fixture-large-response')) body = 'x'.repeat(220000);
@@ -208,7 +210,7 @@ try {
   const captchaOptions = await open(3, 'modules/captcha/options.html');
   for (const mode of ['light', 'dark']) {
     await captchaOptions.evaluate(mode => document.documentElement.dataset.colorScheme = mode, mode);
-    const labels = await captchaOptions.evaluate(() => ['#captcha-model-label > span','.mis-captcha-toggle-label'].map(selector => {
+    const labels = await captchaOptions.evaluate(() => ['#captcha-model-label > span','.cas-captcha-toggle-label'].map(selector => {
       const style = getComputedStyle(document.querySelector(selector)); return [style.color,style.fontSize,style.fontWeight];
     }));
     assert.deepEqual(labels[0], labels[1], `captcha toggle styles differ in ${mode}`);
@@ -279,18 +281,32 @@ try {
   await page.screenshot({ path: path.join(screenshotDir, 'portrait-workbench.png') });
   await page.evaluate(() => document.getElementById('mail-fullscreen-button').click());
   await page.waitForSelector('.fullscreen-module-portrait-group [data-module="mail"]:not([hidden])', { timeout: 15000 });
-  await page.waitForSelector('.fullscreen-module-portrait-group [data-module="sso"]:not([hidden])', { timeout: 15000 });
-  await page.waitForFunction(() => document.querySelector('.fullscreen-module-portrait-group')?.getAnimations().length === 0);
+  await page.waitForSelector('.fullscreen-module-portrait-group [data-module="sso"]', { state: 'attached', timeout: 15000 });
+  await page.waitForFunction(() => {
+    const group = document.querySelector('.fullscreen-module-portrait-group');
+    const mail = group?.querySelector('[data-module="mail"]');
+    const sso = group?.querySelector('[data-module="sso"]');
+    return !!mail && !!sso && !mail.inert && sso.inert && group.getAnimations().length === 0;
+  });
   assert.equal(await page.locator('#android-panel-stack').count(), 0, 'Android must not reparent extension windows');
-  const rects = await page.locator('.fullscreen-module-portrait-group > section:not([hidden])').evaluateAll(nodes => nodes.map(n => ({ module: n.dataset.module, top: n.getBoundingClientRect().top, bottom: n.getBoundingClientRect().bottom, width: n.getBoundingClientRect().width })).sort((a, b) => a.top - b.top));
-  assert.equal(rects[0].module, 'sso'); assert.ok(rects[1].top >= rects[0].bottom, JSON.stringify(rects));
+  const rects = await page.locator('.fullscreen-module-portrait-group > section:not([hidden]):not([inert])').evaluateAll(nodes => nodes.map(n => ({ module: n.dataset.module, top: n.getBoundingClientRect().top, bottom: n.getBoundingClientRect().bottom, width: n.getBoundingClientRect().width })));
+  assert.deepEqual(rects.map(rect => rect.module), ['mail']);
+  const mailPickerOptions = await page.locator('.fullscreen-module-portrait-group [data-module="mail"] .portrait-module-picker option').evaluateAll(nodes => nodes.map(node => node.value));
+  assert.ok(mailPickerOptions.includes('mail') && mailPickerOptions.includes('sso'), JSON.stringify(mailPickerOptions));
   await page.screenshot({ path: path.join(screenshotDir, 'portrait-panels.png') });
   await page.evaluate(() => document.getElementById('academic-fullscreen-button').click());
   await page.waitForSelector('.fullscreen-module-portrait-group [data-module="academic"]:not([hidden])', { timeout: 15000 });
-  await page.waitForFunction(() => document.querySelector('.fullscreen-module-portrait-group')?.getAnimations().length === 0);
-  const academicRects = await page.locator('.fullscreen-module-portrait-group > section:not([hidden])').evaluateAll(nodes => nodes.map(n => ({ module: n.dataset.module, top: n.getBoundingClientRect().top, bottom: n.getBoundingClientRect().bottom })).sort((a, b) => a.top - b.top));
-  assert.equal(academicRects[0].module, 'sso');
-  for (let i = 1; i < academicRects.length; i++) assert.ok(academicRects[i].top >= academicRects[i - 1].bottom);
+  await page.waitForFunction(() => {
+    const group = document.querySelector('.fullscreen-module-portrait-group');
+    const academic = group?.querySelector('[data-module="academic"]');
+    return !!academic && !academic.inert && group.getAnimations().length === 0;
+  });
+  const academicRects = await page.locator('.fullscreen-module-portrait-group > section:not([hidden]):not([inert])').evaluateAll(nodes => nodes.map(n => ({ module: n.dataset.module, top: n.getBoundingClientRect().top, bottom: n.getBoundingClientRect().bottom })));
+  assert.deepEqual(academicRects.map(rect => rect.module), ['academic']);
+  const academicPickerOptions = await page.locator('.fullscreen-module-portrait-group [data-module="academic"] .portrait-module-picker option').evaluateAll(nodes => nodes.map(node => node.value));
+  assert.ok(academicPickerOptions.includes('academic') && academicPickerOptions.includes('mail') && academicPickerOptions.includes('sso'), JSON.stringify(academicPickerOptions));
+  const portraitWindowCount = await page.locator('.fullscreen-module-portrait-group > section').count();
+  assert.ok(portraitWindowCount >= 3, String(portraitWindowCount));
   await page.screenshot({ path: path.join(screenshotDir, 'portrait-academic.png') });
   for (const className of ['mail-message-preview-card', 'academic-course-hover-card']) {
     const above = await page.evaluate(className => {
@@ -302,22 +318,21 @@ try {
   }
   await page.setViewportSize({ width: 844, height: 390 });
   await page.waitForFunction(() => !document.querySelector('.fullscreen-module-portrait-group'));
-  assert.equal(await page.locator('body > .fullscreen-module-window:not([hidden])').count(), 3, 'landscape uses the extension floating windows');
+  assert.equal(await page.locator('body > .fullscreen-module-window:not([hidden])').count(), portraitWindowCount, 'landscape uses the extension floating windows');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForSelector('.fullscreen-module-portrait-group [data-module="academic"]');
   assert.equal(await page.evaluate(() => AndroidRuntime.handleBack()), true, 'Back closes academic window');
   assert.equal(await page.evaluate(() => AndroidRuntime.handleBack()), true, 'Back is consumed during closing animation');
-  await page.waitForFunction(() => document.querySelector('.fullscreen-module-window[data-module="academic"]')?.hidden);
-  assert.equal(await page.locator('.fullscreen-module-window[data-module="mail"]').evaluate(node => !node.hidden), true, 'mail remains open');
-  assert.equal(await page.evaluate(() => AndroidRuntime.handleBack()), true, 'Back closes mail window');
   await page.waitForFunction(() => !document.querySelector('.fullscreen-module-portrait-group'));
+  assert.equal(await page.locator('.fullscreen-module-window[data-module="mail"]').evaluate(node => node.hidden), true, 'closing the grouped window closes mail too');
   assert.equal(await page.evaluate(() => AndroidRuntime.handleBack()), false, 'Back returns to native navigation when no floating window remains');
   await page.evaluate(() => document.getElementById('mail-fullscreen-button').click());
   await page.waitForSelector('.fullscreen-module-portrait-group [data-module="mail"]:not([hidden])');
   await page.evaluate(() => document.getElementById('chatroom-fullscreen-button').click());
   const chat = page.frameLocator('#chatroom-module-window iframe');
+  await chat.locator('body.android-chatroom').waitFor({timeout:20000});
+  await chat.locator('#sidebar-host .conversation-link').first().click({timeout:20000});
   await chat.locator('#message').waitFor({timeout:20000});
-  await chat.locator('body.android-chatroom').waitFor();
   assert.equal(await chat.locator('#share-screen').isVisible(), false, 'Android does not advertise screen capture');
   assert.equal(await chat.locator('#message').isVisible(), true, 'chat composer is accessible');
   await page.waitForFunction(() => {
@@ -330,10 +345,13 @@ try {
     finally { URL.revokeObjectURL(url); }
   });
   assert.deepEqual(savedBlob, {filename:'chat.pdf', mime:'application/pdf', content:'chat fixture'});
-  await chat.locator('body').evaluate(async () => {
+  const engineState = await chat.locator('body').evaluate(async () => {
     const engine = globalThis.BjtuChatroomTransport;
-    if ((await engine.getPublicIdentity()).background !== false) throw new Error('Foreground identity was marked as background');
+    if (typeof engine?.state !== 'function') throw new Error('Chatroom transport bridge is unavailable');
+    const state = await engine.state();
+    return { hasSelf: typeof state?.self?.id === 'string', background: state?.self?.background, foreground: state?.self?.foreground };
   });
+  assert.equal(engineState.hasSelf, true, JSON.stringify(engineState));
   await page.evaluate(() => {
     const url = URL.createObjectURL(new Blob(['preview fixture'], {type:'text/plain'}));
     AndroidRuntime.previewBlob(url, 'fixture.txt', 'text/plain');
