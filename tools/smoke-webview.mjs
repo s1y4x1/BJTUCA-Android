@@ -35,7 +35,7 @@ function gbkBuffer(text) {
   }
   return Buffer.from(output);
 }
-async function deliver(page, packet) { if (!page || page.isClosed()) return; try { await page.evaluate(packet => globalThis.__androidReceive?.(packet), packet); } catch (error) { if (!String(error?.message || error).includes('closed')) throw error; } }
+async function deliver(page, packet) { if (!page || page.isClosed()) return; try { await page.evaluate(packet => globalThis.__androidReceive?.(packet), packet); } catch (error) { if (!/closed|Execution context was destroyed|Cannot find context|navigation/i.test(String(error?.message || error))) throw error; } }
 async function broadcast(name, args) { for (const page of pages.values()) await deliver(page, { type: 'event', name, args }); }
 await context.route('**/*', async route => {
   const url = new URL(route.request().url());
@@ -279,7 +279,7 @@ try {
   await page.waitForTimeout(250);
   assert.ok(Math.abs((await stage.boundingBox()).height - resized.height) < 5, 'restore keeps the dragged split ratio');
   await page.screenshot({ path: path.join(screenshotDir, 'portrait-workbench.png') });
-  await page.evaluate(() => document.getElementById('mail-fullscreen-button').click());
+  await page.locator('#mail-fullscreen-button').click();
   await page.waitForSelector('.fullscreen-module-portrait-group [data-module="mail"]:not([hidden])', { timeout: 15000 });
   await page.waitForSelector('.fullscreen-module-portrait-group [data-module="sso"]', { state: 'attached', timeout: 15000 });
   await page.waitForFunction(() => {
@@ -326,7 +326,7 @@ try {
   await page.waitForFunction(() => !document.querySelector('.fullscreen-module-portrait-group'));
   assert.equal(await page.locator('.fullscreen-module-window[data-module="mail"]').evaluate(node => node.hidden), true, 'closing the grouped window closes mail too');
   assert.equal(await page.evaluate(() => AndroidRuntime.handleBack()), false, 'Back returns to native navigation when no floating window remains');
-  await page.evaluate(() => document.getElementById('mail-fullscreen-button').click());
+  await page.locator('#mail-fullscreen-button').click();
   await page.waitForSelector('.fullscreen-module-portrait-group [data-module="mail"]:not([hidden])');
   await page.evaluate(() => document.getElementById('chatroom-fullscreen-button').click());
   const chat = page.frameLocator('#chatroom-module-window iframe');
