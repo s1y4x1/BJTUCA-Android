@@ -38,6 +38,15 @@ final class ExtensionPackages {
         if (!id.matches("[0-9a-f-]{36}")) throw new IOException("扩展安装记录无效");
         return new File(root, id);
     }
+    String adapterVersion() {
+        try {
+            android.content.pm.PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+            return String.valueOf(android.os.Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode);
+        } catch (Exception error) { return ""; }
+    }
+    boolean adapterOutdated() throws Exception {
+        return !adapterVersion().isEmpty() && !adapterVersion().equals(state().optString("adapterVersion"));
+    }
     synchronized File startVersion() throws Exception {
         JSONObject value = state();
         if (value.optBoolean("pending") && value.optBoolean("attempted")) {
@@ -134,7 +143,8 @@ final class ExtensionPackages {
                 JSONObject old = state();
                 if (old.optBoolean("pending")) throw new IOException("当前版本尚未完成启动验证，请先重新打开应用");
                 JSONObject next = new JSONObject().put("current", directory.getName()).put("previous", old.optString("current"))
-                    .put("pending", true).put("attempted", false).put("version", release.getString("ver")).put("installedAt", System.currentTimeMillis());
+                    .put("pending", true).put("attempted", false).put("version", release.getString("ver")).put("installedAt", System.currentTimeMillis())
+                    .put("adapterVersion", adapterVersion());
                 save(next); activated = true;
             }
             progress.update("扩展安装完成", 1, 1);

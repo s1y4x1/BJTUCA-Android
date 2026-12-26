@@ -50,7 +50,7 @@ public final class MainActivity extends Activity {
     ExtensionPackages packages;
     File extensionDirectory;
     final ExecutorService packageWorkers = Executors.newSingleThreadExecutor();
-    boolean packageBusy, resumed, appReady, versionConfirmed, handlingBack;
+    boolean packageBusy, resumed, appReady, versionConfirmed, handlingBack, adapterRefreshAttempted;
     long lastUpdateCheck;
     String dismissedUpdate = "";
     JSONObject availableRelease;
@@ -106,6 +106,7 @@ public final class MainActivity extends Activity {
             try {
                 JSONObject release = packages.check();
                 boolean failedPreviously = release.optString("ver").equals(packages.state().optString("failedVersion"));
+                boolean adapterOutdated = packages.adapterOutdated();
                 String candidate = "";
                 try { candidate = new AppUpdates(this, packages).latest(); }
                 catch (Exception error) { log("Android 应用更新检查失败：" + error); }
@@ -114,6 +115,14 @@ public final class MainActivity extends Activity {
                 main.post(() -> {
                     packageBusy = false; if (destroyed) return;
                     availableApk = apkUpdate && (manual || !apk.equals(dismissedApk)) ? apk : "";
+                    if (adapterOutdated && manifest != null && release.optString("ver").equals(manifest.optString("version"))) {
+                        // The APK ships newer Android adapter patches than the already-installed extension copy.
+                        // Refresh the same extension version once so those patches are applied without touching user data.
+                        if (!adapterRefreshAttempted && !(failedPreviously && !manual)) {
+                            adapterRefreshAttempted = true;
+                            if (resumed) { availableRelease = null; installExtension(release); return; }
+                        }
+                    }
                     if (!(failedPreviously && !manual) && (manifest == null || ExtensionPackages.compareVersions(release.optString("ver"), manifest.optString("version")) > 0)) {
                         availableRelease = release;
                         if (resumed && (manual || !dismissedUpdate.equals(release.optString("ver")))) showExtensionUpdate(release);
