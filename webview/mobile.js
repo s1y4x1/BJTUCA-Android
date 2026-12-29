@@ -44,8 +44,9 @@
         });
         if (view.dataset.closing === '1') return true;
         if (view.id === 'chatroom-module-window') {
-          const chat = view.querySelector('iframe')?.contentDocument;
-          const back = chat?.getElementById('conversation-back');
+          const chat = view.querySelector('.fullscreen-module-window-body > iframe')?.contentWindow;
+          if (chat?.returnToConversationList?.()) return true;
+          const back = chat?.document.getElementById('conversation-back');
           if (back?.getClientRects().length) { back.click(); return true; }
         }
         const close = view.querySelector(':scope > .section-title .fullscreen-module-window-close');
