@@ -43,6 +43,11 @@
           return top.dataset.module === lastModule ? top : current;
         });
         if (view.dataset.closing === '1') return true;
+        if (view.id === 'chatroom-module-window') {
+          const chat = view.querySelector('iframe')?.contentDocument;
+          const back = chat?.getElementById('conversation-back');
+          if (back?.getClientRects().length) { back.click(); return true; }
+        }
         const close = view.querySelector(':scope > .section-title .fullscreen-module-window-close');
         if (!close) return false;
         close.click(); return true;
