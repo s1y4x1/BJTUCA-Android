@@ -148,13 +148,37 @@ public final class MainActivity extends Activity {
         if (packageDialog != null && packageDialog.isShowing()) return;
         String version = release.optString("ver"), name = release.optString("name");
         AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle(manifest == null ? "安装扩展 " + version : "发现扩展更新 " + version)
-            .setMessage((name.isEmpty() ? "" : name + "\n\n") + release.optString("desc") + "\n\n安装完成后将重新加载应用页面；新版本无法启动时，下次打开自动回退。")
-            .setPositiveButton("下载并安装", (d, w) -> installExtension(release))
-            .setNegativeButton("稍后再说", (d, w) -> { dismissedUpdate = version; availableRelease = null; });
-        if (!availableApk.isEmpty()) builder.setNeutralButton("更新 Android 应用", (d, w) -> downloadApk(availableApk));
+            .setMessage((name.isEmpty() ? "" : name + "\n\n") + release.optString("desc") + "\n\n安装完成后将重新加载应用页面；新版本无法启动时，下次打开自动回退。");
+        Runnable later = () -> { dismissedUpdate = version; availableRelease = null; };
+        String apk = availableApk;
+        if (apk.isEmpty()) {
+            builder.setPositiveButton("下载并安装", (d, w) -> installExtension(release))
+                .setNegativeButton("稍后再说", (d, w) -> later.run());
+        } else {
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            actions.setBaselineAligned(false);
+            addUpdateAction(actions, "更新Android应用", 2, () -> downloadApk(apk));
+            addUpdateAction(actions, manifest == null ? "安装扩展" : "更新扩展", 1, () -> installExtension(release));
+            addUpdateAction(actions, "稍后再说", 1, later);
+            builder.setView(actions);
+        }
         packageDialog = builder.create();
-        packageDialog.setOnCancelListener(d -> { dismissedUpdate = version; availableRelease = null; });
+        packageDialog.setOnCancelListener(d -> later.run());
         packageDialog.show();
+    }
+    private void addUpdateAction(LinearLayout row, String label, int weight, Runnable action) {
+        Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setMaxLines(1);
+        button.setPadding(0, 0, 0, 0);
+        button.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        button.setOnClickListener(v -> {
+            packageDialog.dismiss();
+            action.run();
+        });
+        row.addView(button, new LinearLayout.LayoutParams(0, Math.round(48 * getResources().getDisplayMetrics().density), weight));
     }
     void showApkUpdate() {
         if (availableApk.isEmpty() || packageDialog != null && packageDialog.isShowing()) return;
