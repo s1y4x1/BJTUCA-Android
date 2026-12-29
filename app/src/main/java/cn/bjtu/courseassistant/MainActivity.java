@@ -50,7 +50,7 @@ public final class MainActivity extends Activity {
     ExtensionPackages packages;
     File extensionDirectory;
     final ExecutorService packageWorkers = Executors.newSingleThreadExecutor();
-    boolean packageBusy, resumed, appReady, versionConfirmed, handlingBack, adapterRefreshAttempted;
+    boolean packageBusy, resumed, appReady, versionConfirmed, handlingBack;
     long lastUpdateCheck;
     String dismissedUpdate = "";
     JSONObject availableRelease;
@@ -106,7 +106,6 @@ public final class MainActivity extends Activity {
             try {
                 JSONObject release = packages.check();
                 boolean failedPreviously = release.optString("ver").equals(packages.state().optString("failedVersion"));
-                boolean adapterOutdated = packages.adapterOutdated();
                 String candidate = "";
                 try { candidate = new AppUpdates(this, packages).latest(); }
                 catch (Exception error) { log("Android 应用更新检查失败：" + error); }
@@ -115,14 +114,6 @@ public final class MainActivity extends Activity {
                 main.post(() -> {
                     packageBusy = false; if (destroyed) return;
                     availableApk = apkUpdate && (manual || !apk.equals(dismissedApk)) ? apk : "";
-                    if (adapterOutdated && manifest != null && release.optString("ver").equals(manifest.optString("version"))) {
-                        // The APK ships newer Android adapter patches than the already-installed extension copy.
-                        // Refresh the same extension version once so those patches are applied without touching user data.
-                        if (!adapterRefreshAttempted && !(failedPreviously && !manual)) {
-                            adapterRefreshAttempted = true;
-                            if (resumed) { availableRelease = null; installExtension(release); return; }
-                        }
-                    }
                     if (!(failedPreviously && !manual) && (manifest == null || ExtensionPackages.compareVersions(release.optString("ver"), manifest.optString("version")) > 0)) {
                         availableRelease = release;
                         if (resumed && (manual || !dismissedUpdate.equals(release.optString("ver")))) showExtensionUpdate(release);
@@ -265,8 +256,19 @@ public final class MainActivity extends Activity {
         try { packages.confirmStarted(extensionDirectory); }
         catch (Exception error) { log("无法保存扩展启动验证记录：" + error); }
         versionConfirmed = true;
-        main.post(() -> checkExtensionUpdate(false));
-        packageWorkers.execute(() -> { try { packages.prune(); } catch (Exception error) { log("旧扩展目录清理失败：" + error); } });
+        packageBusy = true;
+        packageWorkers.execute(() -> {
+            boolean refreshed = false;
+            try { refreshed = packages.refreshAdapter(extensionDirectory); }
+            catch (Exception error) { log("本地适配失败，继续使用现有扩展：" + error); }
+            try { packages.prune(); } catch (Exception error) { log("旧扩展目录清理失败：" + error); }
+            final boolean restart = refreshed;
+            main.post(() -> {
+                if (destroyed) return;
+                packageBusy = false;
+                if (restart) recreate(); else checkExtensionUpdate(false);
+            });
+        });
     }
     void startApp() {
         try {

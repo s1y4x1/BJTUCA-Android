@@ -44,14 +44,36 @@ final class ExtensionPackages {
             return String.valueOf(android.os.Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode);
         } catch (Exception error) { return ""; }
     }
-    boolean adapterOutdated() throws Exception {
-        return !adapterVersion().isEmpty() && !adapterVersion().equals(state().optString("adapterVersion"));
+    synchronized boolean refreshAdapter(File source) throws Exception {
+        JSONObject old = state();
+        String version = adapterVersion();
+        if (old.optBoolean("pending") || !source.getName().equals(old.optString("current"))
+            || version.isEmpty() || version.equals(old.optString("adapterVersion"))
+            || version.equals(old.optString("failedAdapter"))) return false;
+        File directory = slot(UUID.randomUUID().toString());
+        boolean activated = false;
+        try {
+            ExtensionAdapter.copyLocal(source, directory);
+            adapt(directory, manifest(source), true);
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("已取消适配");
+            old.put("previous", source.getName()).put("current", directory.getName())
+                .put("previousAdapter", old.optString("adapterVersion")).put("adapterVersion", version)
+                .put("localRefresh", true).put("pending", true).put("attempted", false);
+            save(old);
+            activated = true;
+            return true;
+        } finally {
+            if (!activated && directory.exists()) ExtensionArchive.removeTree(root, directory);
+        }
     }
     synchronized File startVersion() throws Exception {
         JSONObject value = state();
         if (value.optBoolean("pending") && value.optBoolean("attempted")) {
             String previous = value.optString("previous");
-            value.put("failedVersion", value.optString("version"));
+            if (value.optBoolean("localRefresh")) value.put("failedAdapter", value.optString("adapterVersion"));
+            else value.put("failedVersion", value.optString("version"));
+            value.put("adapterVersion", value.optString("previousAdapter"));
+            value.remove("localRefresh");
             value.put("current", previous); value.put("previous", ""); value.put("pending", false); value.put("attempted", false);
             if (!previous.isEmpty()) value.put("version", manifest(slot(previous)).getString("version"));
             save(value);
@@ -125,26 +147,16 @@ final class ExtensionPackages {
             JSONObject manifest = new JSONObject(ExtensionAdapter.read(directory, "manifest.json"));
             if (!release.getString("ver").equals(manifest.optString("version"))) throw new IOException("压缩包版本与版本说明不一致，请稍后重试");
             progress.update("正在适配 Android 运行层…", 0, -1);
-            for (String name : context.getAssets().list("android")) {
-                File target = new File(directory, "android/" + name); target.getParentFile().mkdirs();
-                try (InputStream in = context.getAssets().open("android/" + name); OutputStream out = new FileOutputStream(target)) {
-                    byte[] buffer = new byte[65536]; int count; while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
-                }
-            }
-            JSONArray patchJson;
-            try (InputStream in = context.getAssets().open("adapter/patches.json")) { patchJson = new JSONArray(new String(MainActivity.read(in), StandardCharsets.UTF_8)); }
-            List<String[]> patches = new ArrayList<>();
-            for (int i = 0; i < patchJson.length(); i++) { JSONArray row = patchJson.getJSONArray(i); patches.add(new String[]{row.getString(0), row.getString(1), row.getString(2)}); }
-            ExtensionAdapter.adapt(directory, patches);
-            manifest.put("androidModules", new JSONArray(Arrays.asList(ExtensionAdapter.MODULES)));
-            ExtensionAdapter.write(directory, "manifest.json", manifest.toString()); manifest(directory);
+            adapt(directory, manifest, false);
+            String current = state().optString("current");
+            if (!current.isEmpty()) ExtensionAdapter.copyComponents(slot(current), directory);
             synchronized (this) {
                 if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("已取消安装");
                 JSONObject old = state();
-                if (old.optBoolean("pending")) throw new IOException("当前版本尚未完成启动验证，请先重新打开应用");
-                JSONObject next = new JSONObject().put("current", directory.getName()).put("previous", old.optString("current"))
+                if (old.optBoolean("pending") || !current.equals(old.optString("current"))) throw new IOException("当前版本尚未完成启动验证，请先重新打开应用");
+                JSONObject next = new JSONObject().put("current", directory.getName()).put("previous", current)
                     .put("pending", true).put("attempted", false).put("version", release.getString("ver")).put("installedAt", System.currentTimeMillis())
-                    .put("adapterVersion", adapterVersion());
+                    .put("previousAdapter", old.optString("adapterVersion")).put("adapterVersion", adapterVersion());
                 save(next); activated = true;
             }
             progress.update("扩展安装完成", 1, 1);
@@ -152,6 +164,21 @@ final class ExtensionPackages {
             if (download.exists()) download.delete();
             if (!activated && directory.exists()) ExtensionArchive.removeTree(root, directory);
         }
+    }
+    private void adapt(File directory, JSONObject manifest, boolean refresh) throws Exception {
+        for (String name : context.getAssets().list("android")) {
+            File target = new File(directory, "android/" + name); target.getParentFile().mkdirs();
+            try (InputStream in = context.getAssets().open("android/" + name); OutputStream out = new FileOutputStream(target)) {
+                byte[] buffer = new byte[65536]; int count; while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+            }
+        }
+        JSONArray patchJson;
+        try (InputStream in = context.getAssets().open("adapter/patches.json")) { patchJson = new JSONArray(new String(MainActivity.read(in), StandardCharsets.UTF_8)); }
+        List<String[]> patches = new ArrayList<>();
+        for (int i = 0; i < patchJson.length(); i++) { JSONArray row = patchJson.getJSONArray(i); patches.add(new String[]{row.getString(0), row.getString(1), row.getString(2)}); }
+        ExtensionAdapter.adapt(directory, patches, refresh);
+        manifest.put("androidModules", new JSONArray(Arrays.asList(ExtensionAdapter.MODULES)));
+        ExtensionAdapter.write(directory, "manifest.json", manifest.toString()); manifest(directory);
     }
     synchronized void prune() throws Exception {
         JSONObject value = state(); File[] files = root.listFiles(); if (files == null) return;

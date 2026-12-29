@@ -38,6 +38,26 @@ public final class AdapterHarness {
         }
         ExtensionAdapter.adapt(root, patches);
         File tests = new File(root.getParentFile(), "archive-tests"); tests.mkdirs();
+        File local = Files.createTempDirectory(tests.toPath(), "refresh").toFile();
+        ExtensionAdapter.copyLocal(root, local);
+        if (new File(local, "android").exists()) throw new AssertionError("Stale runtime");
+        ExtensionAdapter.write(local, "android/runtime.js", "new");
+        ExtensionAdapter.adapt(local, patches, true);
+        for (String name : Arrays.asList("app/app.html", "app/app.js", "core/module-registry.js", "android/background.html"))
+            if (!ExtensionAdapter.read(root, name).equals(ExtensionAdapter.read(local, name))) throw new AssertionError(name);
+        for (String[] row : patches)
+            if (!ExtensionAdapter.read(root, row[0]).equals(ExtensionAdapter.read(local, row[0]))) throw new AssertionError(row[0]);
+        File updated = new File(local.getParentFile(), local.getName() + "-updated");
+        String font = "UI/vendor/katex/fonts/test.woff2", js = "UI/vendor/highlight/highlight.min.js";
+        ExtensionAdapter.write(local, font, "font");
+        ExtensionAdapter.write(local, js, "old");
+        ExtensionAdapter.write(local, js + ".part", "partial");
+        ExtensionAdapter.write(updated, js, "new");
+        ExtensionAdapter.copyComponents(local, updated);
+        if (!ExtensionAdapter.read(updated, font).equals("font") || !ExtensionAdapter.read(updated, js).equals("new")
+            || new File(updated, js + ".part").exists() || new File(updated, "app").exists()) throw new AssertionError("Component migration");
+        ExtensionArchive.removeTree(tests, local);
+        ExtensionArchive.removeTree(tests, updated);
         File normal = zip(tests, "normal.zip", "repo/manifest.json", "{}", "repo/app/app.html", "ok", "repo/android/runtime.js", "evil", "repo/downloads/file.txt", "keep out", "repo/modules/qwen/test.js", "disabled");
         File target = new File(tests, "normal"); final long[] last = {0,0};
         ExtensionArchive.extract(normal, target, (done, total) -> { if (done < last[0] || done > total) throw new AssertionError(); last[0] = done; last[1] = total; });

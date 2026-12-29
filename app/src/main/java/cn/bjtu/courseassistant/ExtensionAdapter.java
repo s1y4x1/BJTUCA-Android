@@ -34,7 +34,31 @@ final class ExtensionAdapter {
         if (index < 0) throw new IOException("此扩展版本需要更新 Android 适配层：" + name);
         write(root, name, code.substring(0, index) + after + code.substring(index + before.length()));
     }
+    static void copyComponents(File source, File target) throws IOException {
+        for (String name : Arrays.asList("UI/vendor/katex", "UI/vendor/highlight",
+                "modules/captcha/vendor/tesseract-core-simd.wasm.js")) {
+            File entry = new File(source, name);
+            if (entry.exists()) copyLocal(entry, new File(target, name));
+        }
+    }
+    static void copyLocal(File source, File target) throws IOException {
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
+        if (Files.isSymbolicLink(source.toPath()) || source.getName().endsWith(".part")) return;
+        if (source.isDirectory()) {
+            File[] children = source.listFiles();
+            if (children == null) throw new IOException("无法读取 " + source);
+            for (File child : children) {
+                if (!child.getName().equals("android")) copyLocal(child, new File(target, child.getName()));
+            }
+        } else if (source.isFile() && !target.exists()) {
+            Files.createDirectories(target.getParentFile().toPath());
+            Files.copy(source.toPath(), target.toPath());
+        }
+    }
     static void adapt(File root, List<String[]> patches) throws IOException {
+        adapt(root, patches, false);
+    }
+    static void adapt(File root, List<String[]> patches, boolean refresh) throws IOException {
         for (String module : MODULES) if (!new File(root, "modules/" + module + "/module.json").isFile())
             throw new IOException("扩展包缺少必需模块：" + module);
         File android = new File(root, "android");
@@ -62,6 +86,15 @@ final class ExtensionAdapter {
         segment(root, scripts, source.substring(cursor), part);
         scripts.add("<script src=\"background-start.js\"></script>");
         write(root, "android/background.html", "<!doctype html><html><head><meta charset=\"utf-8\"></head><body>" + String.join("\n", scripts) + "</body></html>");
+        if (refresh) {
+            // HTML injection, pointer events and module filtering are already installed.
+            for (String[] entry : patches) {
+                String code = read(root, entry[0]);
+                if (!entry[2].isEmpty() && code.contains(entry[2])) continue;
+                if (code.contains(entry[1])) patch(root, entry[0], entry[1], entry[2]);
+            }
+            return;
+        }
         adaptHtml(root, root);
         for (String[] entry : patches) patch(root, entry[0], entry[1], entry[2]);
         String app = read(root, "app/app.js"); int start = app.indexOf("function setupRightColumnResizer()");
